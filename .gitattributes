@@ -1,0 +1,6 @@
+*.js text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+/upstream/fvsonar-2.0.5.user.js -text
