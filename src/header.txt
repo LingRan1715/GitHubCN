@@ -1,7 +1,7 @@
 // @name         GitHubCN 中文增强版
 // @name:en      GitHubCN Enhanced
 // @namespace    urn:githubcn:local
-// @version      1.1.2
+// @version      1.1.3
 // @description  GitHub 界面增强汉化、个人词条和本地漏翻检查。基于 FVsonar 2.0.5。
 // @author       GitHubCN contributors, FVsonar, maboloshi, 52cik
 // @copyright    2026-12-18 GitHubCN 本地修改。上游 https://github.com/FVsonar/github-chinese 与 https://github.com/maboloshi/github-chinese

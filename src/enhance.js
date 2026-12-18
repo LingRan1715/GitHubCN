@@ -60,7 +60,7 @@
             return (cnLookup('Security overview') ?? '安全概览') + title.slice('Overview'.length);
         }
         if (title === 'All workflows') return cnLookup(title);
-        const match = title.match(/^(Agents|Actions|Create new workflow|All workflows|Agent sessions|Dependency graph|Views|Milestones|Labels|New issue|All Workflow Runs) (· .+)$/);
+        const match = title.match(/^(Agents|Actions|Create new workflow|All workflows|Agent sessions|Automation runs|Dependency graph|Views|Milestones|Labels|New issue|All Workflow Runs) (· .+)$/);
         if (!match) return null;
         const label = cnLookup(match[1]) ?? ({Agents:'智能体',Views:'视图'})[match[1]];
         return label ? label+' '+match[2] : null;
@@ -109,6 +109,8 @@
         if (m) return '自动刷新：' + m[1] + ' ' + ({s:'秒',m:'分钟',h:'小时'})[m[2][0].toLowerCase()];
         m = key.match(/^Every (\d+) (seconds?|minutes?|hours?)$/i);
         if (m) return '每 ' + m[1] + ' ' + ({s:'秒',m:'分钟',h:'小时'})[m[2][0].toLowerCase()];
+        m = key.match(/^([\d,]+) runs?$/i);
+        if (m) return m[1]+' 条运行记录';
         m = key.match(/^([\d,]+) (workflow runs?|workflows?|agent sessions?|jobs?|artifacts?|issues?|pull requests?|results?|projects?|repositories|repository|notifications?|comments?|commits?|checks?)$/i);
         if (m) {
             const noun = m[2].toLowerCase().replace(/ies$/, 'y').replace(/s$/, '');
@@ -171,7 +173,7 @@
         hiddenFilter,'kbd[data-testid=keybinding-hint] span[class*="VisuallyHidden"]',
         '[data-testid=blob-size] span','nav[data-testid=breadcrumbs] h2.sr-only',
         '[data-testid=issue-body] h2.sr-only','[data-testid=issue-body] span.sr-only',
-        '.QueryBuilder label.FormControl-label'
+        '.QueryBuilder label.FormControl-label','input[placeholder="Search or filter runs"]','input[aria-label="Search automation runs"]'
     ].join(',');
     function cnHiddenFilter(node) {
         if (!node?.parentElement || !/^Filter by (?:author|assignee|label|milestone|project|reviewer|state|status|type)$/i.test(node.data.trim())) return;
@@ -193,6 +195,12 @@
         if (!S.enabled || !root?.querySelectorAll) return;
         const fix = el => {
             if (el.closest('pre,code,.markdown-body,.comment-body,[contenteditable],[translate=no],.notranslate')) return;
+            if (el.localName === 'input') {
+                for (const name of ['placeholder','aria-label']) {
+                    const value = el.getAttribute(name);
+                    if (value === 'Search or filter runs' || value === 'Search automation runs') el.setAttribute(name,cnLookup(value));
+                }
+            }
             if (el.matches(protectedLabels)) {
                 const out = cnAttribute(el.getAttribute('aria-label'));
                 if (out && out !== el.getAttribute('aria-label')) el.setAttribute('aria-label',out);
@@ -207,7 +215,7 @@
             if (node?.nodeType !== 3 || node !== el.lastChild) return;
             if (el.matches(hiddenFilter)) cnHiddenFilter(node);
             const key = normalize(node.data);
-            if (!/^(?:Description|Breadcrumbs|React with .+|Reacted by|forward slash|question mark|Search all (?:discussions|dependencies|projects|issues)|[\d,]+ lines? \([\d,]+ loc\) · [\d.,]+ (?:Bytes?|[KMGT]i?B))$/.test(key)) return;
+            if (!/^(?:Description|Breadcrumbs|React with .+|Reacted by|forward slash|question mark|Search automation runs|Search all (?:discussions|dependencies|projects|issues)|[\d,]+ lines? \([\d,]+ loc\) · [\d.,]+ (?:Bytes?|[KMGT]i?B))$/.test(key)) return;
             const translated = translateTextValue(node.data);
             if (translated && translated !== node.data) node.data = translated;
         };
@@ -226,6 +234,13 @@
         const raw = node.data;
         if (!raw || raw.length > CFG.MAX_TEXT) return null;
         if (parent.matches('option:not([value])')) return null;
+        // React can render the number and its unit separately. Leave the live counter intact.
+        if (/^\s*runs?\s*$/.test(raw) && /\/agents\/automation-runs\/?$/.test(location.pathname)) {
+            const count = /^\s*[\d,]+\s*runs?\s*$/;
+            if (count.test(parent.textContent) || count.test(parent.parentElement?.textContent)) {
+                return raw.replace(/runs?/, '条运行记录');
+            }
+        }
         if (parent.id === 'types-collapsed-button-description') {
             if (raw.trim()==='Change the') return '更改';
             if (raw.trim()==='type filter') return '类型筛选条件';

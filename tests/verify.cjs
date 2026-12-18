@@ -131,6 +131,12 @@ const expected = {
   early.on('pageerror',e=>errors.push(e.message));
   await early.addInitScript({content:installed});
   const samples = [
+   ['/owner/repo/agents/automation-runs','Automation runs · owner/repo','自动化运行记录 · owner/repo',
+    '<nav><a><span>Runs</span></a></nav><h2>Automation runs</h2><div>Track automation progress and review results.</div>'+
+    '<div role="form" aria-label="Search automation runs"><label class="FormControl-label sr-only" for="q">Search automation runs</label>'+
+    '<input id="q" role="combobox" placeholder="Search or filter runs" value="is:open author:@me"></div>'+
+    '<span id="count">0 runs</span><h2>No automation runs yet</h2><p>Runs started by the automations in this repository will appear here.</p>',
+    '运行记录自动化运行记录跟踪自动化任务的进度并查看结果。搜索自动化运行记录0 条运行记录暂无自动化运行记录此仓库中自动化任务的运行记录将显示在这里。','搜索自动化运行记录'],
    ['/new','New issue','新建议题','<h3>Choose hash algorithm</h3><button aria-label="Choose hash algorithm: SHA-256">SHA-256</button>','选择哈希算法SHA-256','选择哈希算法：SHA-256'],
    ['/repos','Repositories','仓库','<label>Repository filters</label><button aria-label="Sort by Last pushed descending"></button>','仓库筛选条件','按最后推送时间降序排列'],
    ['/notifications','Notifications','通知','<label>Customize filters</label><input aria-label="Search notifications">','自定义筛选条件','搜索通知'],
@@ -150,9 +156,37 @@ const expected = {
    await early.route(url,r=>r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><title>'+title+'</title><main>'+html+'</main><span class="ref-selector-button-text-container">Actions</span><select><option>Projects</option></select>'}),{times:1});
    await early.goto(url);
    assert.equal(await early.locator('main').textContent(),body,path);
-   assert.equal(await early.locator('main [aria-label]').getAttribute('aria-label'),label,path);
    if (translated) assert.equal(await early.title(),translated,path);
    else assert.match(await early.title(),/^New issue · /);
+   assert.equal(await early.locator('main [aria-label]').getAttribute('aria-label'),label,path);
+   if (path.endsWith('/automation-runs')) {
+    const search = early.getByRole('combobox',{name:'搜索自动化运行记录'});
+    assert.equal(await search.getAttribute('placeholder'),'搜索或筛选运行记录');
+    assert.equal(await search.inputValue(),'is:open author:@me');
+    const count = early.locator('#count');
+    await count.evaluate(el=>el.innerHTML='<span>1</span> run');
+    assert.equal(await count.textContent(),'1 条运行记录');
+    await count.evaluate(el=>el.firstChild.textContent='2');
+    assert.equal(await count.textContent(),'2 条运行记录');
+    await count.evaluate(el=>el.innerHTML='1,234<!-- --> runs');
+    assert.equal(await count.textContent(),'1,234 条运行记录');
+    await early.locator('main').evaluate(el=>el.insertAdjacentHTML('beforeend',
+     '<div role="group" aria-label="Run filters"><button role="menuitemcheckbox">Running</button></div>'+
+     '<div class="QueryBuilder"><input class="query-builder-input" aria-label="Search automation runs" placeholder="Search or filter runs" value="Runs"></div>'));
+    assert.equal(await early.getByRole('group',{name:'运行记录筛选条件'}).textContent(),'运行中');
+    const protectedInput = early.locator('.query-builder-input');
+    assert.equal(await protectedInput.getAttribute('aria-label'),'搜索自动化运行记录');
+    assert.equal(await protectedInput.getAttribute('placeholder'),'搜索或筛选运行记录');
+    assert.equal(await protectedInput.inputValue(),'Runs');
+    await early.evaluate(()=>{
+     history.pushState(null,'','/owner/repo/agents');
+     document.querySelector('main').innerHTML='<button><b>Build a drum machine</b><span>Create and play beats in your browser</span></button>'+
+      '<button><b>Play pong</b><span>Play a classic Pong game in your browser</span></button>'+
+      '<code>0 runs</code><div class="comment-body">Build a drum machine</div><span class="branch-name">Runs</span>';
+    });
+    assert.deepEqual(await early.locator('main button').allTextContents(),['制作鼓机在浏览器中创作并播放节拍','玩乒乓球在浏览器中玩经典乒乓球游戏']);
+    assert.deepEqual(await early.locator('main code, main .comment-body, main .branch-name').allTextContents(),['0 runs','Build a drum machine','Runs']);
+   }
    assert.equal(await early.locator('select').inputValue(),'Projects');
    assert.equal(await early.locator('.ref-selector-button-text-container').textContent(),'Actions');
   }
