@@ -169,18 +169,33 @@
 
     // Narrow exceptions inside protected containers. Never translate the container itself.
     const hiddenFilter = ':is(button,a,[role=button]) > span:is([class*="VisuallyHidden"],.sr-only)';
+    const issueControls = '[data-testid=issue-body] :is(button,button span,[class*="Tooltip"],[class*="ActivityHeader"] span)';
     const interfaceSelector = [
+        issueControls,
         hiddenFilter,'kbd[data-testid=keybinding-hint] span[class*="VisuallyHidden"]',
         '[data-testid=blob-size] span','nav[data-testid=breadcrumbs] h2.sr-only',
         '[data-testid=issue-body] h2.sr-only','[data-testid=issue-body] span.sr-only',
         '.QueryBuilder label.FormControl-label','input[placeholder="Search or filter runs"]','input[aria-label="Search automation runs"]'
     ].join(',');
-    function cnHiddenFilter(node) {
-        if (!node?.parentElement || !/^Filter by (?:author|assignee|label|milestone|project|reviewer|state|status|type)$/i.test(node.data.trim())) return;
+    function cnProtectedText(node) {
+        const key = node.data.trim();
+        if (!node.parentElement || !/^(?:opened|Last edited by|Create sub-issue|Add sub-issue|Add existing issue|View more sub-issue options|Add artifact|Issue body actions|Filter by (?:author|assignee|label|milestone|project|reviewer|state|status|type))$/.test(key)) return;
         const parent = node.parentElement;
-        if (!parent.matches(hiddenFilter) || parent.closest('code,pre,.comment-body,.markdown-body,[contenteditable],[translate=no],.notranslate')) return;
-        const out = cnAttribute(node.data);
-        if (out) node.data = out+' ';
+        if (parent.closest('code,pre,.comment-body,.markdown-body,[contenteditable],[translate=no],.notranslate')) return;
+        if (key.startsWith('Filter by ')) {
+            if (!parent.matches(hiddenFilter)) return;
+            const out = cnAttribute(node.data);
+            if (out) node.data = out+' ';
+        } else if (parent.matches(issueControls) && !parent.closest('.author,[data-hovercard-type]')) {
+            if (key === 'opened') {
+                if (parent.closest('[class*="ActivityHeader"]')) node.data = (cnPersonal.get(key) ?? '创建于')+' ';
+            } else if (key === 'Last edited by') {
+                node.data = cnLookup(key);
+            } else if (!parent.childElementCount) {
+                const out = translateTextValue(node.data);
+                if (out && out !== node.data) node.data = out;
+            }
+        }
     }
     const protectedLabels = [
         '[aria-label="File Tree Navigation"]','[aria-label="file content"]','[aria-label="Open pull request"]',
@@ -206,6 +221,9 @@
                 if (out && out !== el.getAttribute('aria-label')) el.setAttribute('aria-label',out);
                 if (!el.matches(interfaceSelector)) return;
             }
+            if (el.matches(issueControls)) {
+                for (const child of el.childNodes) if (child.nodeType === 3) cnProtectedText(child);
+            }
             if (el.childElementCount) return;
             if (el.matches('span.sr-only') && el.firstChild?.nodeType === 3 && el.firstChild.data.trim() === 'Reacted by') {
                 el.firstChild.data = '回应者：';
@@ -213,7 +231,7 @@
             }
             const node = el.firstChild;
             if (node?.nodeType !== 3 || node !== el.lastChild) return;
-            if (el.matches(hiddenFilter)) cnHiddenFilter(node);
+            if (el.matches(hiddenFilter)) cnProtectedText(node);
             const key = normalize(node.data);
             if (!/^(?:Description|Breadcrumbs|React with .+|Reacted by|forward slash|question mark|Search automation runs|Search all (?:discussions|dependencies|projects|issues)|[\d,]+ lines? \([\d,]+ loc\) · [\d.,]+ (?:Bytes?|[KMGT]i?B))$/.test(key)) return;
             const translated = translateTextValue(node.data);

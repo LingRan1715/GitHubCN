@@ -207,6 +207,29 @@ const expected = {
   assert.equal(await by.textContent(),'按负责人筛选 Actions');
   await by.evaluate(el=>el.firstChild.textContent='Filter by author ');
   assert.equal(await early.getByRole('button',{name:'按作者筛选 Actions',exact:true}).count(),1);
+  // Issue controls share a protected container with the author's Markdown.
+  await early.locator('[data-testid=issue-body]').evaluate(body=>{
+   body.insertAdjacentHTML('beforeend',
+    '<div class="ActivityHeader-module_test"><span id="opened">opened <time>昨天</time></span>'+
+    '<button><span class="MarkdownLastEditedBy-module_test">Last edited by <b>Actions</b></span></button></div>'+
+    '<div data-testid="issue-body-viewer"><div class="markdown-body"><p>Create sub-issue</p><button>Add artifact</button></div>'+
+    '<button id="sub"><span>Create sub-issue</span></button><button aria-labelledby="more"></button>'+
+    '<span id="more" class="prc-TooltipV2-Tooltip-test">View more sub-issue options</span>'+
+    '<button id="artifact"><span>Add artifact</span></button></div>');
+   body.insertAdjacentHTML('afterend','<div class="ReferencesSection-module_test"><h2>Mentioned in</h2><span>8</span>'+
+    '<section aria-label="Mentioned in"><a data-hovercard-type="issue">Add artifact</a></section>'+
+    '<button aria-labelledby="toggle"></button><span id="toggle" class="prc-TooltipV2-Tooltip-test">Collapse Mentioned in</span></div>');
+  });
+  const issueControls = early.locator('#sub, #artifact, #opened, .MarkdownLastEditedBy-module_test, .ReferencesSection-module_test h2, #more, #toggle');
+  assert.deepEqual(await issueControls.allTextContents(),['创建于 昨天','上次编辑者：Actions','创建子议题','查看更多子议题选项','添加制品','提及此议题','收起提及此议题的内容']);
+  assert.equal(await early.getByRole('region',{name:'提及此议题'}).count(),1);
+  assert.deepEqual(await early.locator('.markdown-body p, .markdown-body button, section a').allTextContents(),['Create sub-issue','Add artifact','Add artifact']);
+  await early.locator('#sub span').evaluate(el=>el.firstChild.data='Add sub-issue');
+  await early.locator('#artifact span').evaluate(el=>el.textContent='Add artifact');
+  await early.locator('#toggle').evaluate(el=>el.textContent='Expand Mentioned in');
+  assert.equal(await early.locator('#sub').textContent(),'添加子议题');
+  assert.equal(await early.locator('#artifact').textContent(),'添加制品');
+  assert.equal(await early.getByRole('button',{name:'展开提及此议题的内容'}).count(),1);
   await early.close();
   console.log(samples.length,'document-start scenarios OK');
   assert.deepEqual(errors,[]);
