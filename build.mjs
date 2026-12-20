@@ -39,7 +39,7 @@ section('        clipboard(text) {', '        http(', '');
 edit("'ghc2:'", "'githubcn:'");
 edit("url: url,\n            timeout:", "url: url,\n            anonymous: true,\n            timeout:");
 edit('const ignore = [CFG.HARD_IGNORE]', 'const ignore = [CFG.HARD_IGNORE, CN_PROTECT]');
-edit('const out = translateAttrValue(value);', 'const out = cnAttribute(value);');
+edit('const out = translateAttrValue(value);', 'const out = cnAttribute(value, el, name);');
 edit('applySelectors();', 'applySelectors();\n        cnInterface(document.body);');
 edit('roots.forEach(traverse);', 'roots.forEach(traverse);\n            roots.forEach(cnInterface);');
 // GitHub can replace a label inside an ignored link or issue body without inserting an element.

@@ -8,6 +8,9 @@
         '[data-testid="issue-viewer-issue-title"]', '[data-testid="issue-viewer-issue-description"]',
         '[data-testid="issue-pr-title"]', '[data-testid="commit-title"]',
         '[data-testid="project-title"]', '[data-testid="repository-name"]',
+        '[data-testid="item-title"]','[data-testid="card-title"]','[data-testid="field-value"]',
+        'h3 a[href*="/issues/"]','a[href*="/issues/"] h3','a[href*="/pull/"] h3',
+        '[data-testid="issue-title"]','[data-testid="project-item-title"]',
         '[data-testid="branch-name"]', '[data-testid="file-name"]', '[data-testid="file-tree"]',
         '.branch-name', '.commit-ref', '.ref-selector-button-text-container', '[class*="RefSelectorText_"]',
         '.blob-wrapper', '.file-info .Link--primary', '[data-testid="commit-row-item-message"]',
@@ -123,16 +126,77 @@
         return null;
     }
 
+    const statusNames = new Map(Object.entries({
+        draft:'草案', backlog:'待规划', todo:'待办', 'to do':'待办', ready:'就绪',
+        'in progress':'进行中', 'in review':'审核中', blocked:'受阻', done:'已完成',
+        completed:'已完成', 'not planned':'未计划', duplicate:'重复'
+    }));
+    const fieldNames = new Map(Object.entries({
+        Title:'标题', Assignees:'负责人', Status:'状态', Type:'类型', Labels:'标签',
+        Repository:'仓库', Milestone:'里程碑', Reviewers:'审查者', Priority:'优先级',
+        Iteration:'迭代', Size:'规模', Estimate:'估算', 'Issue type':'议题类型',
+        'Start date':'开始日期','Target date':'目标日期','End date':'结束日期',
+        'Linked pull requests':'关联的拉取请求','Sub-issues progress':'子议题进度',
+        'Parent issue':'父议题','Blocked by':'受阻于','Is blocking':'正在阻塞'
+    }));
+    const statusControl = '[class*="HeaderState"],[data-testid*="status" i],[data-field-name="Status"],button:is([aria-label^="Status:"],[aria-label^="状态："]),[role=menuitemradio],[role=option],[role=tooltip]';
+    const projectValue = '[role=gridcell],[role=cell][aria-colindex],[data-testid="custom-field-value"],[data-testid="group-name"],[class*="GroupTitle"],h2[class*="Title__"],[role=tablist] [role=tab]';
+    const projectPage = () => /^\/(?:users|orgs)\/[^/]+\/projects\/\d+(?:\/|$)/.test(location.pathname);
+    const trackerPage = () => /^\/(?:[^/]+\/[^/]+\/)?(?:issues|projects|milestones|labels)(?:\/|$)/.test(location.pathname) || /[?&]tab=projects\b/.test(location.search);
+    const statusName = key => cnPersonal.get(key) ?? statusNames.get(key.toLowerCase());
+    const fieldName = key => cnPersonal.get(key) ?? fieldNames.get(key) ?? key;
+    const taskControl = 'button[class*="TaskList"][aria-label^="Move "],button[data-testid^="tasklist-item-"][aria-label^="Open "][aria-label$=" task options"]';
+    const statusIcon = 'svg[aria-label]:is([class*="IssueStatusIcon"],.octicon-issue-opened,.octicon-issue-closed,[role=img])';
+    function projectValueLabel(key,el) {
+        if (el.closest('[role=tab]') && key==='New view') return cnLookup(key);
+        if (el.closest('[data-field-name="Status"],[data-testid*="status" i],h2[class*="Title__"]')) return statusName(key);
+        const cell=el.closest('[role=gridcell],[role=cell]');
+        const index=cell?.getAttribute('aria-colindex');
+        if (!cell || !/^\d+$/.test(index) || !statusNames.has(key.toLowerCase())) return null;
+        const header=cell.closest('[role=grid]')?.querySelector('[role=columnheader][aria-colindex="'+index+'"]');
+        if (/^(?:Status|状态)$/.test(header?.textContent.trim())) return statusName(key);
+        return null;
+    }
+    function trackerLabel(key,el) {
+        let m = key.match(/^Status: (.+)$/);
+        if (m) return '状态：'+(statusName(m[1]) ?? m[1]);
+        m = key.match(/^View options for (.+)$/);
+        if (m) return '视图选项：'+m[1];
+        m = key.match(/^(.+) column options$/);
+        if (m) return fieldName(m[1])+'列选项';
+        m = key.match(/^Workflows \(([\d,]+) enabled\)$/);
+        if (m) return '工作流（已启用 '+m[1]+' 个）';
+        m = key.match(/^([\d,]+) (matching items?|archived items?|items?|sub-issues?|open issues?|closed issues?)$/);
+        if (m) return m[1]+' '+({'matching item':'个匹配的条目','archived item':'个归档条目',item:'个条目','sub-issue':'个子议题','open issue':'个未关闭的议题','closed issue':'个已关闭的议题'})[m[2].replace(/s$/,'')];
+        m = key.match(/^(Is blocking|Blocked by|Is blocked by) \(([\d,]+)\)$/);
+        if (m) return cnLookup(m[1])+'（'+m[2]+'）';
+        if (el?.closest(statusControl) || el?.matches(statusIcon)) return statusName(key);
+    }
     // Dynamic labels can contain names or search text. Never cache these fragments as dictionary terms.
-    function cnAttribute(raw) {
+    function cnAttribute(raw,el,name) {
         const key = normalize(raw);
+        if (projectPage() && el?.closest(projectValue) && (name==='title' || name==='aria-label') &&
+            key===normalize(el.textContent)) return projectValueLabel(key,el);
         if (cnPersonal.has(key)) return cnPersonal.get(key);
+        if (trackerPage()) {
+            const label = trackerLabel(key,el);
+            if (label) return label;
+            const prefix = key.match(/^(Milestone: |Select: |More options for )(.+)$/);
+            if (prefix) return ({'Milestone: ':'里程碑：','Select: ':'选择：','More options for ':'更多选项：'})[prefix[1]]+prefix[2];
+            const mention = key.match(/^([\w-]+) mentioned this$/);
+            if (mention) return mention[1]+' 提到了此议题';
+            if (name==='aria-label' && el?.closest('[class*="PinnedIssue"],[data-testid*="pinned-issue"],[aria-label*="置顶议题"]')) {
+                const pin = key.match(/^(Move|View) (.+)$/);
+                if (pin) return (pin[1]==='Move'?'移动：':'查看：')+pin[2];
+            }
+        }
         let m = key.match(/^Filter by (author|assignee|age|label|milestone|project|reviewer|state|status|type)(?:\:?\s+(.+))?$/i);
         if (m) {
             const type=m[1].toLowerCase();
             const name=({author:'作者',assignee:'负责人',age:'时间范围',label:'标签',milestone:'里程碑',project:'项目',reviewer:'审查者',state:'状态',status:'状态',type:'类型'})[type];
             let value=m[2];
-            if (value && ['age','state','status'].includes(type)) value=translate(value) ?? value;
+            if (value && type==='status') value=statusName(value) ?? value;
+            if (value && ['age','state'].includes(type)) value=translate(value) ?? value;
             return '按'+name+'筛选'+(value?'：'+value:'');
         }
         m = key.match(/^(Use suggested repository name |Choose hash algorithm: |Home location: |Topic: |Breadcrumbs |Insights: )(.+)$/);
@@ -143,8 +207,12 @@
         if (m) return '语言：'+m[1];
         m = key.match(/^([\w./-]+) branch$/);
         if (m && !/^(?:New|Create|Default|Switch|Choose|Compare|Delete|Select|Rename|Current|Update|Protect|Source|Target|Find|Base|Head|Filter|Active|Stale|Merge|Restore)$/i.test(m[1])) return '分支：'+m[1];
-        m = key.match(/^Actions for ([\w.-]+)'s comment$/);
-        if (m) return m[1]+' 的评论操作';
+        m = key.match(/^Actions for ([\w.-]+)'s comment(?:, (.+))?$/);
+        if (m) {
+            const stamp=m[2]?.replace(/^(\d+:\d+) (AM|PM) (today|yesterday)$/,(_,time,period,day)=>
+                (day==='today'?'今天':'昨天')+(period==='AM'?'上午':'下午')+' '+time);
+            return m[1]+' 的评论操作'+(stamp?'，'+stamp:'');
+        }
         m = key.match(/^(.+) \((author|participant|category)\)$/);
         if (m) return m[1]+'（'+({author:'作者',participant:'参与者',category:'分类'})[m[2]]+'）';
         m = key.match(/^Structure for (.+)$/);
@@ -198,6 +266,9 @@
         }
     }
     const protectedLabels = [
+        statusIcon,taskControl,'[aria-label^="Status: "]','[aria-label^="Select: "]',
+        '[aria-label^="Milestone: "]','[aria-label^="More options for "]','[aria-label$=" mentioned this"]',
+        '[class*="PinnedIssue"] [aria-label^="Move "]','[class*="PinnedIssue"] [aria-label^="View "]',
         '[aria-label="File Tree Navigation"]','[aria-label="file content"]','[aria-label="Open pull request"]',
         '[aria-label="Published advisory"]','[aria-label="Verified commit signature"]',
         '[aria-label="View commit history for this file."]','[aria-label="Go to Branches page"]',
@@ -209,7 +280,17 @@
     function cnInterface(root) {
         if (!S.enabled || !root?.querySelectorAll) return;
         const fix = el => {
+            if (el.matches(taskControl) && !el.closest('pre,code,[contenteditable],[translate=no],.notranslate')) {
+                const value=el.getAttribute('aria-label');
+                el.setAttribute('aria-label',value.replace(/^Move (.+)$/,'移动任务：$1').replace(/^Open (.+) task options$/,'打开任务选项：$1'));
+                return;
+            }
             if (el.closest('pre,code,.markdown-body,.comment-body,[contenteditable],[translate=no],.notranslate')) return;
+            if (el.matches(statusIcon)) {
+                const out=statusName(el.getAttribute('aria-label'));
+                if (trackerPage() && out && out!==el.getAttribute('aria-label')) el.setAttribute('aria-label',out);
+                return;
+            }
             if (el.localName === 'input') {
                 for (const name of ['placeholder','aria-label']) {
                     const value = el.getAttribute(name);
@@ -217,7 +298,7 @@
                 }
             }
             if (el.matches(protectedLabels)) {
-                const out = cnAttribute(el.getAttribute('aria-label'));
+                const out = cnAttribute(el.getAttribute('aria-label'),el,'aria-label');
                 if (out && out !== el.getAttribute('aria-label')) el.setAttribute('aria-label',out);
                 if (!el.matches(interfaceSelector)) return;
             }
@@ -270,6 +351,18 @@
         if (raw.trim()==='Tag' && /\/releases\b/.test(location.pathname)) return '版本标签';
         if (raw.trim()==='Loading' && parent.matches('.sr-only,[role=status]')) return '正在加载';
         if (raw.trim() === 'Type' && parent.closest('button')?.querySelector('kbd')) return '请按 ';
+        if (trackerPage() && LATIN_RE.test(raw)) {
+            const key=normalize(raw);
+            const project=projectPage();
+            if (project && parent.closest(projectValue) && !parent.closest('[role=menu]')) return projectValueLabel(key,parent);
+            let label=trackerLabel(key,parent);
+            if (key.startsWith('on ')) label=dateToChinese(key.slice(3));
+            if (!label && fieldNames.has(key) && parent.closest('h2,h3,h4,button,[role=columnheader],[role=menuitem],[role=option],label')) label=fieldName(key);
+            if (!label && project) label=({Board:'看板',Table:'表格',Roadmap:'路线图',Layout:'布局',Fields:'字段',Iteration:'迭代',Priority:'优先级'})[key];
+            if (!label && key==='React' && parent.closest('button,[role=tooltip]')) label='添加表情回应';
+            if (!label && key==='Header' && parent.matches('h2,h3,.sr-only')) label='页眉';
+            if (typeof label==='string') return raw.replace(raw.trim(),()=>cnPersonal.get(key) ?? label);
+        }
         if (/^\s*[.,]\s*$/.test(raw) && node.previousSibling?.nodeType === 1 &&
             /依赖项$/.test(node.previousSibling.textContent)) return '。';
         return translateTextValue(raw);
@@ -320,38 +413,45 @@
         }
     }
 
-    const reviewSelector = 'button,summary,label,nav a,[role=button],[role=tab],[role=menuitem],[role=tooltip],h1,h2,h3,h4,[role=heading],.blankslate p,[role=status],[placeholder],[aria-placeholder],[data-placeholder],[title],[aria-label]';
+    const reviewText = 'button,summary,label,nav a,[role=button],[role=tab],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=option],[role=columnheader],[role=tooltip],tool-tip,[class*="Tooltip"],h1,h2,h3,h4,[role=heading],.blankslate p,[role=status],[role=alert],[role=dialog] p,[role=alertdialog] p';
+    const reviewAttrs = ['title','aria-label','aria-description','placeholder','aria-placeholder','data-placeholder','data-tooltip','data-empty-text'];
+    const reviewSelector = [reviewText,...reviewAttrs.map(a=>'['+a+']')].join(',');
+    const reviewPrivate = '[contenteditable],[role=textbox],.QueryBuilder,[data-testid=breadcrumbs],[data-testid=query-builder],[data-hovercard-type],a[href*="/issues/"],a[href*="/pull/"],[data-testid*="title" i],.IssueLabel,.issue-label,[data-testid*="custom-field"],[data-testid*="field-value"]';
     function candidates() {
         const found = new Map();
+        const project=projectPage();
         function add(el, raw) {
             const key = normalize(raw);
             if (!key || key.length > 125 || shouldSkipText(key) || /[<>{}@/\\]|[0-9a-f]{12}|[\w-]{24,}/i.test(key) ||
-                !/^[a-z]/i.test(key) || cnLookup(key) || found.size >= 250) return;
+                !/^(?:[\d,]+ )?[a-z]/i.test(key) || /^(?:GitHub|GitHub Copilot|Copilot|Markdown|Dependabot|Git)$/i.test(key) ||
+                /^(?:Select:|Milestone:|Actions for |More options for |View options for |Filter by \w+[: ]|Move |Open .+ task options|[\w.-]+ mentioned this)/i.test(key) ||
+                (found.size>=250 && !found.has(key))) return;
             if (!found.has(key)) found.set(key, new Set());
             found.get(key).add(el);
         }
         for (const el of document.querySelectorAll(reviewSelector)) {
-            if (isInIgnored(el) || !el.getClientRects().length || el.closest('[contenteditable], [aria-hidden=true], .QueryBuilder, [data-testid=breadcrumbs]')) continue;
-            if (el.matches('button,summary,label,nav a,[role=button],[role=tab],[role=menuitem],[role=tooltip],h1,h2,h3,h4,[role=heading],.blankslate p,[role=status]') &&
-                !el.querySelector('input,textarea,[contenteditable],code,pre,.markdown-body,[data-hovercard-type]')) add(el, el.innerText);
-            for (const a of ['title','aria-label','placeholder','aria-placeholder','data-placeholder']) add(el, el.getAttribute(a));
+            if (isInIgnored(el) || el.closest(reviewPrivate+', [aria-hidden=true],[hidden], [inert]') ||
+                (project && el.closest(projectValue)) || !el.getClientRects().length || getComputedStyle(el).visibility!=='visible') continue;
+            if (el.querySelector(reviewPrivate+',code,pre,.markdown-body,.comment-body,[translate=no],.notranslate')) continue;
+            if (el.matches(reviewText) && !el.querySelector('input,textarea')) add(el, el.innerText);
+            for (const a of reviewAttrs) add(el, el.getAttribute(a));
         }
         return found;
     }
     function closeReview() {
         if (!review) return;
+        review.stop();
         for (const el of review.marks) el.removeAttribute('data-githubcn-miss');
         review.panel.remove();
         review = null;
     }
     function openReview() {
         closeReview();
-        const found = candidates();
+        const found = new Map();
         const panel = document.createElement('aside');
         panel.dataset.githubcnPanel = '';
         const root = panel.attachShadow({mode:'closed'});
         const marks = new Set();
-        review = {panel, marks};
         const make = (tag, label, parent=root) => {
             const child = document.createElement(tag);
             child.textContent = label;
@@ -363,13 +463,20 @@
             const b=make('button',name,parent); b.type='button'; b.onclick=fn; return b;
         };
         make('h2', 'GitHubCN · 漏翻检查');
-        make('p', '当前页面有 '+found.size+' 条英文候选。点击定位，导出前请检查是否含有私人信息。');
+        const count=make('p','');
+        make('p','展开菜单或悬停查看提示，候选会自动更新。点击定位，导出前请检查私人信息。');
+        let highlight=false;
+        const mark=el=>{ el.setAttribute('data-githubcn-miss',''); marks.add(el); };
+        function unmark() {
+            for (const el of marks) el.removeAttribute('data-githubcn-miss');
+            marks.clear();
+        }
         button('切换高亮', () => {
-            if (marks.size) { for (const el of marks) el.removeAttribute('data-githubcn-miss'); marks.clear(); }
-            else for (const group of found.values()) for (const el of group) {
-                el.setAttribute('data-githubcn-miss',''); marks.add(el);
-            }
+            highlight=!marks.size && !highlight;
+            unmark();
+            if (highlight) for (const group of found.values()) group.forEach(mark);
         });
+        button('重新扫描',()=>{ found.clear(); list.replaceChildren(); unmark(); scan(); });
         button('导出 JSON', () => {
             const json=JSON.stringify(Array.from(found.keys()), null, 2);
             const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
@@ -378,11 +485,37 @@
         });
         button('关闭',closeReview);
         const list=make('div','');
-        for (const [key, group] of found) button(key,()=>{
-            const el=group.values().next().value;
-            el.scrollIntoView({block:'center'});
-            el.setAttribute('data-githubcn-miss',''); marks.add(el);
-        },list);
+        function scan() {
+            const visible=candidates();
+            const active=new Set();
+            for (const key of visible.keys()) {
+                if (found.has(key) || found.size>=250) continue;
+                found.set(key,new Set());
+                button(key,()=>{
+                    const el=found.get(key)?.values().next().value;
+                    if (!el?.isConnected) return;
+                    el.scrollIntoView({block:'center'});
+                    mark(el);
+                },list);
+            }
+            let i=0, shown=0;
+            for (const key of found.keys()) {
+                const group=visible.get(key);
+                found.set(key,group ?? new Set());
+                const row=list.children[i++];
+                if (row.disabled!==!group) {
+                    row.disabled=!group;
+                    row.textContent=group ? key : key+'（已收起）';
+                }
+                if (group) {
+                    shown++;
+                    for (const el of group) active.add(el);
+                }
+            }
+            for (const el of marks) if (!active.has(el)) { el.removeAttribute('data-githubcn-miss'); marks.delete(el); }
+            if (highlight) active.forEach(mark);
+            count.textContent='当前可见 '+shown+' 条，累计 '+found.size+' 条'+(found.size>=250?'（已达上限，请重新扫描）':'');
+        }
         make('strong','个人词条');
         make('p','每行一条，格式为英文=中文。删除某行可恢复默认译文。');
         const field=make('textarea',''); field.setAttribute('aria-label','个人词条');
@@ -405,6 +538,19 @@
         });
         make('p','版本 '+META.v+' · 增强词条 '+Object.keys(CN_WORDS).length+' · 上游 '+S.dict.m.v);
         document.body.append(panel);
+        let timer;
+        const observer=new MutationObserver(()=>{
+            if (!panel.isConnected) { closeReview(); return; }
+            if (!timer) timer=setTimeout(()=>{ timer=null; scan(); },80);
+        });
+        review={panel,marks,stop(){
+            observer.disconnect();
+            clearTimeout(timer);
+            found.clear();
+        }};
+        scan();
+        observer.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,
+            attributeFilter:[...reviewAttrs,'role','hidden','aria-hidden','open','class','style']});
     }
     function cnMenus(add) {
         add('GitHubCN · 检查漏翻与个人词条',openReview);

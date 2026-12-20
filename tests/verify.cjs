@@ -124,6 +124,46 @@ const expected = {
   assert.match(panelTest[1],/Fictional Widget Control/);
   assert.doesNotMatch(panelTest[1],/Explain repository|Search runs|Add tests/);
   assert.equal(panelTest[2],0);
+  await page.evaluate(()=>{
+   const attach=Element.prototype.attachShadow;
+   Element.prototype.attachShadow=function(o){window.reviewRoot=attach.call(this,o);return reviewRoot};
+   [...commands].find(([k])=>k.includes('检查漏翻'))[1]();
+   Element.prototype.attachShadow=attach;
+   window.reviewClick=t=>[...reviewRoot.querySelectorAll('button')].find(b=>b.textContent===t).click();
+   window.misses=()=>reviewRoot.querySelector('div').textContent;
+   reviewRoot.querySelector('textarea').value='Unsaved=未保存';
+   reviewClick('切换高亮');
+   document.querySelector('#late').innerHTML='<div role="menuitemradio">Fictional Menu Entry</div><span role="option">Fictional Menu Entry</span>'+
+    '<span role="tooltip">Hover Explanation</span><button aria-description="Private Control Help">Open</button>'+
+    '<button hidden>Invisible Control</button><button><a data-testid="issue-title-link">Sensitive Issue Title</a></button>'+
+    '<span class="markdown-body"><button>Hidden User Content</button></span><input value="Never Collect Me">';
+  });
+  const waitReview=fn=>page.waitForFunction(fn,null,{timeout:3500});
+  await waitReview(()=>misses().includes('Hover Explanation') && misses().includes('Private Control Help'));
+  const dynamic=await page.evaluate(()=>misses());
+  assert.equal(dynamic.split('Fictional Menu Entry').length,2);
+  assert.doesNotMatch(dynamic,/Invisible Control|Sensitive Issue Title|Hidden User Content|Never Collect Me/);
+  assert.equal(await page.locator('#late [data-githubcn-miss]').count(),4);
+  await page.evaluate(()=>{
+   document.querySelector('#late').replaceChildren();
+   document.querySelector('#tip').setAttribute('data-tooltip','Updated Tooltip Example');
+  });
+  await waitReview(()=>misses().includes('Hover Explanation（已收起）') && misses().includes('Updated Tooltip Example'));
+  await page.evaluate(()=>reviewClick('重新扫描'));
+  assert.doesNotMatch(await page.evaluate(()=>misses()),/Hover Explanation/);
+  assert.equal(await page.evaluate(()=>reviewRoot.querySelector('textarea').value),'Unsaved=未保存');
+  await page.evaluate(()=>{
+   reviewClick('关闭');
+   document.querySelector('#late').innerHTML='<button>After Panel Closure</button>';
+  });
+  assert.equal(await page.locator('[data-githubcn-miss],[data-githubcn-panel]').count(),0);
+  await page.evaluate(()=>{
+   [...commands].find(([k])=>k.includes('检查漏翻'))[1]();
+   history.pushState({},'', '/owner/repo/issues');
+   document.dispatchEvent(new Event('turbo:load'));
+  });
+  await page.locator('[data-githubcn-panel]').waitFor({state:'detached',timeout:3000});
+  console.log('Live review, deduplication, rescan, privacy and navigation cleanup OK');
   await go('actions');
   assert.equal(await page.locator('#nav').textContent(),'我的流程');
   // Start before the document element exists, as with a document-start userscript.
@@ -230,6 +270,45 @@ const expected = {
   assert.equal(await early.locator('#sub').textContent(),'添加子议题');
   assert.equal(await early.locator('#artifact').textContent(),'添加制品');
   assert.equal(await early.getByRole('button',{name:'展开提及此议题的内容'}).count(),1);
+  await early.locator('main').evaluate(el=>el.innerHTML=
+   '<button id="state" aria-label="Status: Backlog"><span>Backlog</span></button>'+
+   '<ul role="menu">'+['Draft','Backlog','Todo','In progress','In review','Done','Not planned','Duplicate'].map(s=>
+    '<li role="menuitemradio" aria-checked="false"><span class="prc-ActionList-ItemLabel-x">'+s+'</span></li>').join('')+'</ul>'+
+   '<svg class="octicon-issue-opened" aria-label="Backlog"></svg><h3>Type</h3>'+
+   '<button aria-label="Actions for abc’s comment, 6:29 AM yesterday">Is blocking (1)</button>'+
+   '<div class="markdown-body"><button data-testid="tasklist-item-menu" aria-label="Open Backlog task options">Backlog</button></div>'+
+   '<div class="PinnedIssueCard-module"><button aria-label="View 原始标题"></button></div>'+
+   '<button aria-label="Select: 自定义标题"></button><span class="issue-label">Backlog</span>'+
+   '<a data-testid="issue-title-link">In review</a><code>Todo</code><p class="comment-body">Is blocking</p>');
+  assert.deepEqual(await early.locator('li').allTextContents(),['草案','待规划','待办','进行中','审核中','已完成','未计划','重复']);
+  assert.equal(await early.locator('#state').textContent(),'待规划');
+  assert.deepEqual(await early.locator('main [aria-label]').evaluateAll(els=>els.map(el=>el.getAttribute('aria-label'))),
+   ['状态：待规划','待规划','abc 的评论操作，昨天上午 6:29','打开任务选项：Backlog','查看：原始标题','选择：自定义标题']);
+  assert.deepEqual(await early.locator('main').locator('h3,button:nth-of-type(2),.markdown-body,.issue-label,a,code,.comment-body').allTextContents(),
+   ['类型','正在阻塞（1）','Backlog','Backlog','In review','Todo','Is blocking']);
+  await early.locator('#state').evaluate(el=>{el.setAttribute('aria-label','Status: In review'); el.firstChild.firstChild.data='In review'});
+  assert.equal(await early.getByRole('button',{name:'状态：审核中'}).textContent(),'审核中');
+  await early.locator('svg').evaluate(el=>el.setAttribute('aria-label','In Review'));
+  assert.equal(await early.locator('svg').getAttribute('aria-label'),'审核中');
+  assert.equal(await early.locator('li[aria-checked=false]').count(),8);
+  await early.goto('https://github.com/orgs/demo/projects/3');
+  await early.locator('body').evaluate(el=>el.innerHTML=
+   '<div role="tablist"><div role="tab">Backlog</div><button role="tab">New view</button></div>'+
+   '<div role="columnheader">Priority<button aria-label="Linked pull requests column options"></button></div>'+
+   '<button aria-label="View options for 计划 A">Workflows (6 enabled)</button><button aria-label="自定义 column options">Board</button>'+
+   '<span role="option">Roadmap</span><span role="option">Table</span><div role="gridcell" data-field-name="Status">In Review</div>'+
+   '<div role="gridcell" data-field-name="Custom">Board</div><a href="/demo/repo/issues/3"><h3>Team planning</h3></a>'+
+   '<h2 class="Title__xx">Exploring</h2><h2 class="Title__xx">Backlog</h2><input value="status:Backlog" placeholder="Filter by keyword or by field">'+
+   '<h2>There aren’t any archived items</h2><span>23 matching items</span><h4>Start from scratch</h4>');
+  assert.deepEqual(await early.locator('body>*').allTextContents(),['Backlog新建视图','优先级','工作流（已启用 6 个）','看板','路线图','表格','审核中','Board','Team planning','Exploring','待规划','','暂无归档条目','23 个匹配的条目','从头开始']);
+  assert.deepEqual(await early.locator('button[aria-label]').evaluateAll(els=>els.map(el=>el.getAttribute('aria-label'))),
+   ['关联的拉取请求列选项','视图选项：计划 A','自定义列选项']);
+  assert.equal(await early.locator('input').inputValue(),'status:Backlog');
+  await early.locator('body').evaluate(el=>el.innerHTML='<div role="grid"><div role="columnheader" aria-colindex="2">Status</div>'+
+   '<div role="cell" aria-colindex="2"><button>Backlog</button></div><div role="cell" aria-colindex="3"><button title="Board">Board</button></div></div>');
+  assert.deepEqual(await early.locator('[role=cell]').allTextContents(),['待规划','Board']);
+  assert.equal(await early.locator('[title]').getAttribute('title'),'Board');
+  console.log('Issue statuses, task menus, project views, board and field values OK');
   await early.close();
   console.log(samples.length,'document-start scenarios OK');
   assert.deepEqual(errors,[]);
