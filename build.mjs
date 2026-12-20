@@ -48,7 +48,8 @@ edit('const t = m.target;\n                if (t && t.nodeType === 3',
 edit('if (n.parentElement && !isInIgnored(n.parentElement)) texts.add(n);',
      'cnProtectedText(n);\n                        if (n.parentElement && !isInIgnored(n.parentElement)) texts.add(n);');
 edit('if (m.target && m.target.nodeType === 1 && !isInIgnored(m.target)) attrs.add(m.target);',
-     "if (m.target && m.target.nodeType === 1 && !isInIgnored(m.target)) attrs.add(m.target);\n                else if (m.attributeName === 'aria-label' && m.target.matches(protectedLabels)) cnInterface(m.target);");
+     "if (m.target && m.target.nodeType === 1 && !isInIgnored(m.target)) attrs.add(m.target);\n                if ((m.attributeName === 'value' || m.attributeName === 'type') && m.target.matches(submitSelector)) cnInterface(m.target);\n                else if ((m.attributeName === 'alt' || (!attrs.has(m.target) && ['aria-label','title'].includes(m.attributeName))) && m.target.matches(protectedLabels)) cnInterface(m.target);");
+edit("'data-visible-text', 'label', 'value'", "'data-visible-text', 'label', 'value', 'alt', 'type'");
 edit("'data-visible-text', 'label'", "'data-visible-text', 'data-placeholder', 'data-tooltip', 'aria-placeholder', 'data-empty-text', 'label'");
 edit('let out = lookup(core);','let out = cnLookup(core) ?? lookup(core);');
 edit('let out = owns(S.titleStatic, title) ? S.titleStatic[title] : null;',

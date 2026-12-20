@@ -153,6 +153,47 @@ const expected = {
   assert.doesNotMatch(await page.evaluate(()=>misses()),/Hover Explanation/);
   assert.equal(await page.evaluate(()=>reviewRoot.querySelector('textarea').value),'Unsaved=未保存');
   await page.evaluate(()=>{
+   document.querySelector('#late').innerHTML='<svg width="24" height="24" role="img" aria-label="Search runs"></svg>'+
+    '<button>New Mystery Control</button><input type="submit" value="Manual workflow">'+
+    '<input type="text" value="Do Not Export"><div class="markdown-body"><svg aria-label="Hidden Svg Label"></svg></div>'+
+    '<button aria-label="Reactions for SecretName’s comment, 1:00 PM today"></button>';
+  });
+  await waitReview(()=>misses().includes('已有译文未生效 → 搜索运行记录'));
+  const reviewText=await page.evaluate(()=>misses());
+  assert.match(reviewText,/Search runs · aria-label · 已有译文未生效/);
+  assert.match(reviewText,/Manual workflow · 提交按钮 · 已有译文未生效/);
+  assert.match(reviewText,/New Mystery Control · 界面文字 · 待补词条/);
+  assert.doesNotMatch(reviewText,/SecretName|Do Not Export|Hidden Svg Label/);
+  await page.evaluate(()=>reviewClick('只看已有译文未生效'));
+  const filtered=await page.evaluate(()=>reviewRoot.querySelector('div').innerText);
+  assert.match(filtered,/Search runs/);
+  assert.doesNotMatch(filtered,/New Mystery Control/);
+  const exported=await page.evaluate(async()=>{
+   const create=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;
+   let blob;
+   try {
+    URL.createObjectURL=b=>{blob=b;return create.call(URL,b)};
+    HTMLAnchorElement.prototype.click=()=>{};
+    reviewClick('导出 JSON');
+    return JSON.parse(await blob.text());
+   } finally {
+    URL.createObjectURL=create;
+    HTMLAnchorElement.prototype.click=click;
+   }
+  });
+  assert.ok(exported.includes('Search runs') && exported.includes('Manual workflow'));
+  assert.ok(!exported.includes('New Mystery Control') && !exported.includes('Do Not Export'));
+  assert.equal(exported.length,new Set(exported).size);
+  assert.equal(await page.locator('#late button[data-githubcn-miss]').count(),0);
+  assert.equal(await page.locator('#late svg[data-githubcn-miss]').count(),1);
+  await page.evaluate(()=>{
+   document.querySelector('#late svg').remove();
+   reviewClick('显示全部候选');
+  });
+  await waitReview(()=>misses().includes('Search runs（已收起）'));
+  assert.equal(await page.evaluate(()=>reviewRoot.querySelector('textarea').value),'Unsaved=未保存');
+  console.log('Known translations, source labels, filtering, highlighting and redaction OK');
+  await page.evaluate(()=>{
    reviewClick('关闭');
    document.querySelector('#late').innerHTML='<button>After Panel Closure</button>';
   });
@@ -171,6 +212,30 @@ const expected = {
   early.on('pageerror',e=>errors.push(e.message));
   await early.addInitScript({content:installed});
   const samples = [
+   ['/owner/repo/pulls','Pull requests · owner/repo','拉取请求 · owner/repo',
+    '<button aria-label="Filter by review: Review required">Merge queue</button><svg class="octicon" aria-label="Draft pull request"></svg>',
+    '合并队列','按审查状态筛选：需要审查'],
+   ['/owner/repo/pull/2/changes','Draft · Pull Request #2 · owner/repo','Draft · 拉取请求 #2 · owner/repo',
+    '<div class="diff-table"><button aria-label="Expand file up from line 34"></button><code>Resolve</code></div><button>Resolve</button>',
+    'Resolve标记为已解决','从第 34 行向上展开文件'],
+   ['/owner/repo/pull/2/checks','Draft · Pull Request #2 · owner/repo','Draft · 拉取请求 #2 · owner/repo',
+    '<button aria-label="This job was skipped">Show details</button><h2>Check run summary</h2><p>Select a check to view from the sidebar</p>',
+    '显示详情检查运行摘要请从侧栏选择要查看的检查','此作业已跳过'],
+   ['/owner/repo/actions/new','Create new workflow · owner/repo','创建工作流 · owner/repo',
+    '<button aria-label="More actions for workflow run 10461">Manual workflow</button><p>Simple workflow that is manually triggered.</p><p>Build and test a Node.js project with npm.</p>',
+    '手动工作流手动触发的简单工作流。使用 npm 构建并测试 Node.js 项目。','工作流运行记录 #10461 的更多操作'],
+   ['/owner/repo/graphs/traffic','Traffic · owner/repo','流量 · owner/repo',
+    '<div aria-label="Unique visitors in last 14 days. Interactive chart.">Line chart with 14 data points.</div><span>The chart has 1 Y axis displaying Total views. Data ranges from 0 to 8.</span>',
+    '折线图，共 14 个数据点。图表有 1 个 Y 轴，显示总浏览量。数据范围为 0 至 8。','最近 14 天的独立访客数。交互式图表。'],
+   ['/owner/repo/graphs/community','Community · owner/repo','社区 · owner/repo',
+    '<svg aria-label="Interactive chart"></svg><span>December 13, 2026 – December 20, 2026</span>',
+    '2026年12月13日 至 2026年12月20日','交互式图表'],
+   ['/explore','GitHub Explore · demo','GitHub Explore · demo',
+    '<button aria-label="Star this repository (123)">This is a recommendation by GitHub staff</button><p itemprop="description">Manual workflow</p>',
+    '由 GitHub 团队推荐Manual workflow','收藏此仓库（123）'],
+   ['/settings/profile','Profile · demo','Profile · demo',
+    '<svg class="octicon octicon-link" title="Social account" aria-label="Social account"></svg><input value="Edit repository metadata">',
+    '','社交账号'],
    ['/owner/repo/agents/automation-runs','Automation runs · owner/repo','自动化运行记录 · owner/repo',
     '<nav><a><span>Runs</span></a></nav><h2>Automation runs</h2><div>Track automation progress and review results.</div>'+
     '<div role="form" aria-label="Search automation runs"><label class="FormControl-label sr-only" for="q">Search automation runs</label>'+
@@ -198,7 +263,39 @@ const expected = {
    assert.equal(await early.locator('main').textContent(),body,path);
    if (translated) assert.equal(await early.title(),translated,path);
    else assert.match(await early.title(),/^New issue · /);
-   assert.equal(await early.locator('main [aria-label]').getAttribute('aria-label'),label,path);
+   assert.equal(await early.locator('main [aria-label]').first().getAttribute('aria-label'),label,path);
+   if (path.endsWith('/pulls') && path.includes('/repo/')) assert.equal(await early.locator('main svg').getAttribute('aria-label'),'拉取请求草稿');
+   if (path.endsWith('/actions/new')) {
+    await early.locator('main').evaluate(el=>el.innerHTML='<a href="/org/repo/actions/workflows/daily.yml">Manual workflow</a>'+
+     '<p class="markdown-body">Manual workflow</p><button aria-label="More actions for workflow run 5">Manual workflow</button>');
+    assert.deepEqual(await early.locator('main>*').allTextContents(),['Manual workflow','Manual workflow','手动工作流']);
+   }
+   if (path.endsWith('/traffic')) {
+    await early.locator('main').evaluate(el=>el.innerHTML=
+     '<svg aria-label="Interactive chart"><g aria-label="Commits, series 1 of 2. Bar series with 2 bars. Y axis, Contributions. X axis, Time."></g></svg>'+
+     '<div aria-label="Sam’s Commits. Interactive chart.">The chart has 1 Y axis displaying Frequency. Data ranges from -58 to 6813.</div>'+
+     '<code>Line chart with 14 data points.</code>');
+    assert.equal(await early.locator('main g').getAttribute('aria-label'),'提交次数，第 1 个系列（共 2 个），含 2 个条形。Y 轴为贡献次数，X 轴为时间。');
+    assert.equal(await early.locator('main div').getAttribute('aria-label'),'Sam 的提交次数。交互式图表。');
+    assert.equal(await early.locator('main div').textContent(),'图表有 1 个 Y 轴，显示频率。数据范围为 -58 至 6813。');
+    assert.equal(await early.locator('main code').textContent(),'Line chart with 14 data points.');
+   }
+   if (path==='/settings/profile') {
+    const social=early.locator('main svg');
+    assert.equal(await social.getAttribute('title'),'社交账号');
+    assert.equal(await early.locator('main input').inputValue(),'Edit repository metadata');
+    await social.evaluate(el=>el.setAttribute('aria-label','2 comments'));
+    assert.equal(await social.getAttribute('aria-label'),'2 条评论');
+   }
+   if (path.endsWith('/changes')) {
+    await early.locator('main').evaluate(el=>el.innerHTML=
+     '<div data-testid="file-tree"><ul aria-label="File Tree"><li aria-label="资料  A.ts has 1 comment">Manual workflow</li></ul></div>'+
+     '<button aria-label="Write a reply in src/中文  name.ts, line 34"></button><button aria-label="React to Sam’s review, 5:32 PM today"></button>'+
+     '<button aria-label="Upvote: (3): Sam, 06:34PM today"></button><p class="markdown-body">Review comments</p>');
+    assert.deepEqual(await early.locator('main [aria-label]').evaluateAll(els=>els.map(el=>el.getAttribute('aria-label'))),
+     ['文件树','资料  A.ts 有 1 条评论','src/中文  name.ts 第 34 行：撰写回复','回应 Sam 的审查，今天下午 5:32','赞同（3）：Sam，今天下午 06:34']);
+    assert.equal(await early.locator('main').textContent(),'Manual workflowReview comments');
+   }
    if (path.endsWith('/automation-runs')) {
     const search = early.getByRole('combobox',{name:'搜索自动化运行记录'});
     assert.equal(await search.getAttribute('placeholder'),'搜索或筛选运行记录');
@@ -271,6 +368,19 @@ const expected = {
   assert.equal(await early.locator('#artifact').textContent(),'添加制品');
   assert.equal(await early.getByRole('button',{name:'展开提及此议题的内容'}).count(),1);
   await early.locator('main').evaluate(el=>el.innerHTML=
+   '<button aria-labelledby="listtip"></button><span id="listtip" class="prc-TooltipV2-Tooltip-example">More Issue list controls</span>'+
+   '<ul><li aria-label="标题  A’s fix. More information available below."><a data-testid="issue-title-link">标题  A’s fix</a></li></ul>'+
+   '<div class="markdown-body"><li aria-label="Title. More information available below.">More Issue list controls</li></div>');
+  assert.equal(await early.getByRole('button',{name:'更多议题列表选项',exact:true}).count(),1);
+  const listItem=early.locator('main ul li');
+  assert.equal(await listItem.getAttribute('aria-label'),'标题  A’s fix. 下方还有更多信息。');
+  assert.equal(await listItem.textContent(),'标题  A’s fix');
+  await listItem.evaluate(el=>el.setAttribute('aria-label','More Issue list controls. More information available below.'));
+  assert.equal(await listItem.getAttribute('aria-label'),'More Issue list controls. 下方还有更多信息。');
+  assert.equal(await early.locator('main .markdown-body li').getAttribute('aria-label'),'Title. More information available below.');
+  assert.equal(await early.locator('main .markdown-body li').textContent(),'More Issue list controls');
+  console.log('List tooltip, mixed title and dynamic accessible suffix OK');
+  await early.locator('main').evaluate(el=>el.innerHTML=
    '<button id="state" aria-label="Status: Backlog"><span>Backlog</span></button>'+
    '<ul role="menu">'+['Draft','Backlog','Todo','In progress','In review','Done','Not planned','Duplicate'].map(s=>
     '<li role="menuitemradio" aria-checked="false"><span class="prc-ActionList-ItemLabel-x">'+s+'</span></li>').join('')+'</ul>'+
@@ -309,6 +419,70 @@ const expected = {
   assert.deepEqual(await early.locator('[role=cell]').allTextContents(),['待规划','Board']);
   assert.equal(await early.locator('[title]').getAttribute('title'),'Board');
   console.log('Issue statuses, task menus, project views, board and field values OK');
+  // These controls are nested in the same protected regions as on GitHub.
+  const render=async (path,html)=>{
+   const url='https://github.com'+path;
+   await early.route(url,r=>r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><main>'+html+'</main>'}),{times:1});
+   await early.goto(url);
+  };
+  const labels=()=>early.locator('main [aria-label]').evaluateAll(els=>els.map(e=>e.getAttribute('aria-label')));
+  await render('/owner/repo/pull/5/checks','<section class="CheckRunContainer"><h4 class="text-mono">Select a check to view from the sidebar</h4></section>'+
+   '<code class="text-mono">Select a check to view from the sidebar</code><button aria-label="Diff settings"></button>'+
+   '<svg role="img" aria-label="Medium severity"></svg><div role="group" aria-label="Copilot review feedback"></div>'+
+   '<div role="toolbar" aria-label="Reactions for Copilot’s comment, 11:20PM on September 04, 2024"></div>');
+  const hint=early.locator('main h4');
+  assert.equal(await hint.innerText(),'请从侧栏选择要查看的检查');
+  assert.equal(await early.locator('main code').innerText(),'Select a check to view from the sidebar');
+  assert.deepEqual(await labels(),['差异显示设置','中等严重程度','Copilot 审查反馈','Copilot 的评论收到的表情回应，2024年9月4日 晚上11:20']);
+  await hint.evaluate(e=>e.firstChild.data='Select a check to view from the sidebar');
+  assert.equal(await hint.innerText(),'请从侧栏选择要查看的检查');
+  await render('/owner/repo/actions','<button aria-labelledby="tip"></button><span id="tip" class="prc-TooltipV2-Tooltip-test">More actions for workflow run 123</span>'+
+   '<svg role="img" aria-label="skipped: "></svg><section aria-label="Workflow run summary"></section>'+
+   '<img alt="Publish Node.js Package logo"><img alt="Deno logo"><img alt="Project photo">'+
+   '<p>Package a site using mdBook.</p><p>Package a Hugo site.</p><p>Build an Android project with Gradle.</p>'+
+   '<p>Scans Pull Requests on each push for the introduction and/or resolution of vulnerable dependencies to the repository</p>');
+  assert.equal(await early.getByRole('button',{name:'工作流运行记录 #123 的更多操作'}).count(),1);
+  await early.locator('#tip').evaluate(el=>el.textContent='More actions for workflow run 987');
+  assert.equal(await early.locator('#tip').textContent(),'工作流运行记录 #987 的更多操作');
+  assert.deepEqual(await labels(),['已跳过：','工作流运行摘要']);
+  assert.deepEqual(await early.locator('main img').evaluateAll(els=>els.map(e=>e.alt)),['发布 Node.js 包图标','Deno 图标','Project photo']);
+  assert.doesNotMatch((await early.locator('main p').allTextContents()).join(''),/Package a|Build an|Scans Pull/);
+  await render('/settings/profile','<form class="edit_user"><input type="submit" name="commit" value="Save Trending settings">'+
+   '<input type="submit" name="other" value="Save"><input name="custom" value="Save Trending settings"></form>');
+  const save=early.locator('input[name=commit]');
+  assert.equal(await save.evaluate(el=>getComputedStyle(el.parentElement,'::after').content),'"保存热门趋势设置"');
+  assert.equal(await save.getAttribute('aria-label'),'保存热门趋势设置');
+  assert.equal(await save.inputValue(),'Save Trending settings');
+  assert.equal(await early.locator('input[name=other]').inputValue(),'Save');
+  assert.equal(await early.locator('input[name=custom]').inputValue(),'Save Trending settings');
+  await save.evaluate(el=>el.form.addEventListener('submit',e=>{e.preventDefault();window.payload=new FormData(el.form,e.submitter).get('commit')}));
+  await save.click();
+  assert.equal(await early.evaluate(()=>window.payload),'Save Trending settings');
+  await save.evaluate(el=>el.value='Save profile');
+  assert.equal(await save.getAttribute('aria-label'),null);
+  assert.equal(await early.locator('[data-githubcn-submit]').count(),0);
+  await render('/orgs/community/discussions','<a data-hovercard-type="user" aria-label="Sam (participant)"><img alt="Sam (participant)">Sam</a>'+
+   '<button aria-label="Upvote: (7): Sam, 11:20PM on September 04, 2024"></button><div class="markdown-body"><img alt="Sam (participant)"></div>');
+  assert.deepEqual(await labels(),['Sam（参与者）','赞同（7）：Sam，2024年9月4日 晚上11:20']);
+  assert.deepEqual(await early.locator('img').evaluateAll(els=>els.map(e=>e.alt)),['Sam（参与者）','Sam (participant)']);
+  await render('/orgs/example/projects/1',['Tag','Commit','Open issue','Search','Code alert','Inbox zero','Progress: 67.0%','Status: Open.'].map(s=>'<svg role="img" aria-label="'+s+'"></svg>').join(''));
+  assert.deepEqual(await labels(),['版本标签','提交','未关闭的议题','搜索','代码警报','收件箱已清空','进度：67.0%','状态：未关闭。']);
+  await early.locator('svg').first().evaluate(e=>e.setAttribute('aria-label','Progress: 100%'));
+  assert.equal((await labels())[0],'进度：100%');
+  await render('/owner/repo/actions/metrics/performance','<button>Period: Current month</button><p>Average queue time of jobs in this repository for last 30 days</p>');
+  assert.equal(await early.locator('button').innerText(),'统计周期：本月');
+  assert.equal(await early.locator('p').innerText(),'最近 30 天此仓库中作业的平均排队时间');
+  await render('/topics','<button aria-label="Star JavaScript">Star this topic</button><button aria-label="Unstar Kotlin"></button>');
+  assert.deepEqual(await labels(),['收藏主题：JavaScript','取消收藏主题：Kotlin']);
+  assert.equal(await early.locator('button').first().innerText(),'收藏此主题');
+  await render('/owner/repo/actions/runs/67','<section aria-label="Workflow run 摘要"></section><h3>Workflow run <span>摘要</span></h3>'+
+   '<svg role="img" aria-label="skipped: "></svg><div class="markdown-body"><svg role="img" aria-label="skipped: "></svg></div>');
+  assert.deepEqual(await labels(),['工作流运行摘要','已跳过：','skipped: ']);
+  assert.equal(await early.locator('h3').innerText(),'工作流运行记录摘要');
+  await render('/owner/repo/settings/pull-requests','<h2>Pull request policies</h2><p>Create a policy to automatically enroll matching pull requests in Agent merge.</p>');
+  assert.equal(await early.locator('h2').innerText(),'拉取请求策略');
+  assert.match(await early.locator('p').innerText(),/智能体合并流程/);
+  console.log('Protected hints, dated feedback, workflow labels, form data, icons and metrics OK');
   await early.close();
   console.log(samples.length,'document-start scenarios OK');
   assert.deepEqual(errors,[]);
